@@ -7,3 +7,5 @@ beautifulsoup4
 tgcrypto
 unidecode
 lxml
+
+pillow
