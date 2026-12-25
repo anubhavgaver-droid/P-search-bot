@@ -350,3 +350,11 @@ async def user_manages_group(user_id: int, chat_id: int, is_owner: bool) -> bool
 
 async def count_groups() -> int:
     return await groups_col.count_documents({"chat_id": {"$lt": 0}})
+
+
+async def stories_with_urls(limit: int = 5000):
+    return await stories_col.find({"url": {"$exists": True}}, {"key": 1, "url": 1, "photo": 1, "title": 1}).limit(limit).to_list(length=limit)
+
+
+async def set_story_photo(key: str, photo: str):
+    await stories_col.update_one({"key": key}, {"$set": {"photo": photo}})
