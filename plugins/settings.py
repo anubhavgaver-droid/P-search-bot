@@ -8,6 +8,7 @@ from pyrogram.types import InlineKeyboardMarkup, CallbackQuery, Message
 from info import OWNER
 from database.mongo import (
     get_group_settings, set_group_setting, set_bot_setting, register_group,
+    stories_with_urls, set_story_photo,
 )
 from utils.buttons import btn
 from utils.perms import can_manage
@@ -286,3 +287,44 @@ async def link_cmd(client: Client, message: Message):
         pocket = P._first_show_url(shortlinks.all_text(info))
         lines.append(f"Pocket FM story found: {pocket or 'no'}")
     await wait.edit_text("\n".join(lines)[:3800], disable_web_page_preview=True)
+
+
+_FIXING = {"on": False}
+
+
+@Client.on_message(filters.command("fixcovers"))
+async def fixcovers_cmd(client: Client, message: Message):
+    """Owner: replace blurry / wrong / missing covers of saved stories with the original HD cover from the story page."""
+    if not message.from_user or not _is_owner(message.from_user.id):
+        return
+    if _FIXING["on"]:
+        await message.reply_text("⏳ Already working on it.")
+        return
+    from utils import cover as covers
+    from utils import pocketfm as P
+    docs = [d for d in await stories_with_urls() if covers.is_poor(d.get("photo"))]
+    if not docs:
+        await message.reply_text("✅ All saved covers are already original-size covers.")
+        return
+    await message.reply_text(f"🖼 Fixing {len(docs)} cover(s) in the background (about {len(docs) * 2 // 60 + 1} min). I'll message you when done.")
+
+    async def work():
+        _FIXING["on"] = True
+        fixed = failed = 0
+        try:
+            for d in docs:
+                try:
+                    new = await P.refresh_story({"url": d["url"], "title": d.get("title", "")})
+                    if new and new.get("photo") and not covers.is_poor(new["photo"]):
+                        await set_story_photo(d["key"], new["photo"])
+                        fixed += 1
+                    else:
+                        failed += 1
+                except Exception:
+                    failed += 1
+                await asyncio.sleep(1.5)
+        finally:
+            _FIXING["on"] = False
+        await message.reply_text(f"🖼 Covers fixed: **{fixed}**   couldn't fix: {failed}")
+
+    asyncio.create_task(work())
