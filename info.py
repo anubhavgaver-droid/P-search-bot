@@ -19,4 +19,4 @@ APP_URL = (os.environ.get("APP_URL") or os.environ.get("RENDER_EXTERNAL_URL") or
 MINI_APP_URL = f"{APP_URL}/app" if APP_URL.startswith("https://") else ""
 
 VERSION = "2.0"
-BOT_NAME = "Pocket FM Search"
+BOT_NAME = "NEO TOKYO BOT"
