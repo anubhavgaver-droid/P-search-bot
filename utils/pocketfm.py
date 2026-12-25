@@ -12,6 +12,8 @@ from urllib.parse import quote, unquote, urlparse, parse_qs
 import aiohttp
 from bs4 import BeautifulSoup
 
+from utils import cover as covers
+
 try:
     from unidecode import unidecode
 except Exception:  # optional dependency
@@ -447,7 +449,7 @@ def _parse_html(page: str, story_url: str, q: str) -> dict | None:
         "genre": _genre_from(text),
         "duration": _duration_from(text),
         "title": _english_title(_clean_title(raw_title, q), story_url),
-        "photo": og_image["content"].strip() if og_image and og_image.get("content") else None,
+        "photo": covers.pick(og_image.get("content") if og_image else None, page, raw_title),
         "description": desc[:1800],
         "total_episodes": _episodes_from(page, text),
         "language": _detect_language(page, text, raw_title, desc),
@@ -465,8 +467,7 @@ def _parse_markdown(md: str, story_url: str, q: str) -> dict | None:
     raw_title = (m.group(1) if m else (title_m.group(1) if title_m else ""))
     if not raw_title:
         return None
-    imgs = re.findall(r"!\[[^\]]*\]\((https?://[^)\s]+)\)", md)
-    photo = next((i for i in imgs if re.search(r"\.(?:jpe?g|png|webp)", i, re.I) and "logo" not in i.lower()), None)
+    photo = covers.from_markdown(_main_text(md), raw_title)    # the original cover - not the 32 px blur that comes first
     _note_links_md(md)
     text = _main_text(md)
     ep_m = re.search(r"\((https?://pocketfm\.com/episode/[^)\s\"]+)", md)
@@ -555,7 +556,7 @@ def _light_parse(page: str, story_url: str, q: str) -> dict | None:
         "match_title": raw_title, "match_text": f"{raw_title} {desc}",
         "native_title": _native_title(raw_title),
         "title": _english_title(_clean_title(raw_title, q), story_url),
-        "photo": _og(head, "og:image") or None,
+        "photo": covers.pick(_og(head, "og:image"), page[:300000], raw_title),
         "description": desc[:600],
         "language": _detect_language(page, hints, raw_title, desc),
         "plays_n": 0.0, "total_episodes": 0, "extra_episodes": 0,
@@ -577,8 +578,14 @@ async def _fetch_show(session, story_url: str, q: str, light: bool = False) -> d
     if not kind:
         return None
     if kind == "html":
-        return _light_parse(text, story_url, q) if light else await asyncio.to_thread(_parse_html, text, story_url, q)
-    return await asyncio.to_thread(_parse_markdown, text, story_url, q)
+        if light:
+            return _light_parse(text, story_url, q)
+        story = await asyncio.to_thread(_parse_html, text, story_url, q)
+    else:
+        story = await asyncio.to_thread(_parse_markdown, text, story_url, q)
+    if story:
+        story["photo"] = await covers.verify(session, story.get("photo"))
+    return story
 
 
 async def complete_story(story: dict) -> dict:
@@ -589,6 +596,8 @@ async def complete_story(story: dict) -> dict:
         return story
     url, page = story["url"], story.get("_page")
     full = await asyncio.to_thread(_parse_html, page, url, story.get("title", "")) if page else None
+    if full:
+        full["photo"] = await covers.verify(shared_session(), full.get("photo"))
     if not full:
         full = await _fetch_show(shared_session(), url, story.get("title", ""))
     if not full:
