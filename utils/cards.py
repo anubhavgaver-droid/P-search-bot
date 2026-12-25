@@ -1,5 +1,6 @@
 import asyncio
 import html as _html
+import io
 import logging
 import os
 import re
@@ -16,11 +17,13 @@ from info import MINI_APP_URL, BOT_TOKEN
 from utils.buttons import btn, from_spec
 from database.mongo import key_for, get_bot_setting, get_group_settings, set_group_setting
 from utils import state
+from utils import cover as covers
+from utils.pocketfm import shared_session
 
 log = logging.getLogger("cards")
 
 # every command the bot understands (used to keep commands away from the search / relay handlers)
-ALL_COMMANDS = ["start", "end", "raw", "allstories", "stories", "viewall", "miniapp", "settings", "richcards", "setbutton", "index", "addstory", "probe", "apify", "link", "help", "trending", "top", "new", "stats", "fixcovers"]
+ALL_COMMANDS = ["start", "end", "raw", "allstories", "stories", "viewall", "miniapp", "settings", "richcards", "setbutton", "index", "addstory", "probe", "apify", "link", "help", "trending", "top", "new", "stats", "fixcovers", "setcover"]
 
 
 CAPTION_LIMIT = 1000   # Telegram allows 1024 characters under a photo
@@ -127,6 +130,8 @@ def keyboard_spec(story: dict, is_admin: bool = False, group: bool = False,
             row("Open Mini App", "primary", web_app={"url": MINI_APP_URL})
     if opts["btn_listen"] and listen:
         row("▶ Listen Episode 1", "primary", url=listen)
+    if story.get("custom_photo") or story.get("photo"):
+        row("🖼 HD Cover", "primary", callback_data=f"hd:{key}")
     if is_admin and not group:
         row("Set Extra Episodes", "primary", callback_data=f"set_extra:{key}")
     return rows
@@ -255,7 +260,20 @@ async def send_story_card(client: Client, chat_id: int, story: dict, is_admin: b
     gbtn = await group_button(client, chat_id) if group else None
     opts = await get_group_settings(chat_id) if group else None
 
-    if await rich_enabled():
+    custom = story.get("custom_photo")          # the owner's own picture (/setcover) always wins
+    jpeg = None if custom else await covers.hd_jpeg(shared_session(), story.get("photo"))
+
+    def photo_input():
+        if custom:
+            return custom
+        if jpeg:
+            bio = io.BytesIO(jpeg)              # a fresh one for every attempt
+            bio.name = "cover.jpg"
+            return bio
+        return story.get("photo")
+
+    # rich cards make Telegram fetch the picture itself, so they are only used when we have no file to upload
+    if not custom and not jpeg and await rich_enabled():
         try:
             rows = keyboard_spec(story, is_admin, group, bot_username, gbtn, opts)
             return await _send_rich(chat_id, story, rows, reply_to.id if reply_to is not None else None)
@@ -276,11 +294,11 @@ async def send_story_card(client: Client, chat_id: int, story: dict, is_admin: b
     last_error = None
     for caption, mode in attempts:
         kw = {"parse_mode": mode} if mode else {"parse_mode": ParseMode.DISABLED}
-        if story.get("photo"):
+        if custom or story.get("photo"):
             try:
                 if reply_to is not None:
-                    return await reply_to.reply_photo(photo=story["photo"], caption=caption, reply_markup=keyboard, **kw)
-                return await client.send_photo(chat_id=chat_id, photo=story["photo"], caption=caption,
+                    return await reply_to.reply_photo(photo=photo_input(), caption=caption, reply_markup=keyboard, **kw)
+                return await client.send_photo(chat_id=chat_id, photo=photo_input(), caption=caption,
                                                reply_markup=keyboard, **kw)
             except Exception as e:
                 last_error = e
