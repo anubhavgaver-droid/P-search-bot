@@ -11,6 +11,7 @@ plus a Mini App library with trending / new / completed / ongoing sections.
   Pocket FM's own search API (`/probe`), a growing local index of shows, optional paid last resort (`/apify`).
 - **Suggestion lists** with the language in brackets; a group can show one language first and choose the list size.
 - **Queue**: searches from every group are handled one after another, nothing is skipped.
+- **Covers**: always the original full-size cover picture (never the tiny blurred copy, a logo or a thumbnail); checked before use. `/fixcovers` repairs covers of stories saved earlier.
 - `/trending`, `/new`, `/stats`, `/help`.
 
 ## Environment variables (Render)
@@ -28,7 +29,7 @@ plus a Mini App library with trending / new / completed / ongoing sections.
 ## Commands
 Everyone: `/help` `/trending` `/new` `/allstories` `/miniapp`  
 Group owner / person who added the bot: `/settings` `/setbutton`  
-Bot owner: `/addstory` `/link` `/probe` `/apify` `/index` `/stats` `/richcards` `/raw`
+Bot owner: `/addstory` `/link` `/probe` `/apify` `/index` `/stats` `/fixcovers` `/richcards` `/raw`
 
 ## Files
 `main.py` starts everything. `plugins/` = Telegram commands and buttons. `utils/` = search, cards, queue, links.
